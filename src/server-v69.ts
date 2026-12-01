@@ -221,6 +221,32 @@ export async function handleV69Request(
 ) {
   const publicAliasesEnabled =
     environment.V69_ENABLE_PRODUCTION === "1" || environment.V69_LOCAL_PREVIEW === "1";
+  // A stateless, same-origin shortcut for this coupon catalog. No arbitrary
+  // destination or caller-supplied filters can replace the campaign selection.
+  if (publicAliasesEnabled && (pathname === "/c" || pathname.startsWith("/c/"))) {
+    const method = request?.method || "GET";
+    const match = /^\/c\/(FG-D[A-F0-9]{12})$/.exec(pathname);
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.setHeader("X-Robots-Tag", "noindex, nofollow");
+    if (method !== "GET" && method !== "HEAD") {
+      response.statusCode = 405;
+      response.setHeader("Allow", "GET, HEAD");
+    } else if (!match || url.search !== "") {
+      response.statusCode = 400;
+    } else {
+      const params = new URLSearchParams({
+        scope: "todo",
+        q: "6551+6338+6614+6317+6512",
+        orden: "disponibilidad",
+        cupon: match[1],
+      });
+      response.statusCode = 302;
+      response.setHeader("Location", "/?" + params.toString());
+    }
+    response.end();
+    return true;
+  }
   // This route opens WhatsApp directly; it never renders the catalog or loads tags.
   if (pathname === "/consulta" && publicAliasesEnabled) {
     const method = request?.method || "GET";
