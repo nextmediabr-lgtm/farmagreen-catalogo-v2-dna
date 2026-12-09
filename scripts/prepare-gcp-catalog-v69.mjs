@@ -137,6 +137,8 @@ export async function prepareGcpCatalogV69({
   maxImageDimension = MAX_IMAGE_DIMENSION,
   maxDerivativeBytes = MAX_DERIVATIVE_BYTES,
   fetchImpl = globalThis.fetch,
+  versionByImageContent = false,
+  expectedImageDigests = new Map(),
 }) {
   validateBucket(bucket);
   const pixelLimit = positiveInteger(maxImagePixels, "Límite de píxeles");
@@ -178,6 +180,10 @@ export async function prepareGcpCatalogV69({
     if (declaredSize > MAX_IMAGE_BYTES) throw new Error(`Imagen demasiado grande: ${sourceUrl}`);
     const body = await readBodyWithinLimit(response, MAX_IMAGE_BYTES);
     if (!body.length || body.length > MAX_IMAGE_BYTES) throw new Error(`Imagen inválida: ${sourceUrl}`);
+    const contentDigest = crypto.createHash("sha256").update(body).digest("hex");
+    if (expectedImageDigests.has(sourceUrl) && expectedImageDigests.get(sourceUrl) !== contentDigest) {
+      throw new Error(`La imagen cambió después de la verificación: ${sourceUrl}`);
+    }
     const inputOptions = { failOn: "error", limitInputPixels: pixelLimit };
     let metadata;
     try {
@@ -195,8 +201,13 @@ export async function prepareGcpCatalogV69({
     ) {
       throw new Error(`Imagen excede el presupuesto de decodificación: ${sourceUrl}`);
     }
+    // A supplier can correct the bytes at an existing URL. Keep old objects
+    // immutable while giving the replacement a distinct cache key.
+    const assetKey = versionByImageContent
+      ? JSON.stringify([sourceUrl, contentDigest])
+      : sourceUrl;
     if (privateImageUrlV69(sourceUrl)) {
-      const objectName = imageObjectNameV69(sourceUrl, prefix, contentType);
+      const objectName = imageObjectNameV69(assetKey, prefix, contentType);
       await writePreparedAsset(path.join(storeDirectory, path.basename(objectName)), body);
       replacements.set(sourceUrl, `https://storage.googleapis.com/${bucket}/${objectName}`);
     }
@@ -212,7 +223,7 @@ export async function prepareGcpCatalogV69({
         if (!data.length || data.length > derivativeLimit) {
           throw new Error(`Derivado de imagen demasiado grande: ${sourceUrl}`);
         }
-        const objectName = responsiveObjectNameV69(sourceUrl, prefix, requestedWidth, format);
+        const objectName = responsiveObjectNameV69(assetKey, prefix, requestedWidth, format);
         await writePreparedAsset(path.join(storeDirectory, path.basename(objectName)), data);
         generatedDerivatives += 1;
         variants[format][String(info.width)] = `https://storage.googleapis.com/${bucket}/${objectName}`;
@@ -228,7 +239,7 @@ export async function prepareGcpCatalogV69({
       if (!data.length || data.length > derivativeLimit) {
         throw new Error(`Derivado de imagen demasiado grande: ${sourceUrl}`);
       }
-      const objectName = responsiveObjectNameV69(sourceUrl, prefix, requestedWidth, "jpeg");
+      const objectName = responsiveObjectNameV69(assetKey, prefix, requestedWidth, "jpeg");
       await writePreparedAsset(path.join(storeDirectory, path.basename(objectName)), data);
       generatedDerivatives += 1;
       variants.jpeg[String(info.width)] = `https://storage.googleapis.com/${bucket}/${objectName}`;
@@ -268,7 +279,7 @@ export async function prepareGcpCatalogV69({
   };
 }
 
-async function readBodyWithinLimit(response, limit) {
+export async function readBodyWithinLimit(response, limit = MAX_IMAGE_BYTES) {
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks = [];

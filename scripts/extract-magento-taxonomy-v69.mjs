@@ -16,6 +16,7 @@ const QUERY = `query CatalogTaxonomyV69($keys: [String!]!) {
       sku
       name
       url_key
+      image { url }
       categories {
         id
         uid
@@ -57,6 +58,7 @@ export async function extractMagentoTaxonomyV69({
   now = () => new Date(),
   batchSize = DEFAULT_BATCH_SIZE,
   onProgress = () => {},
+  onProductImage = () => {},
 } = {}) {
   if (!inputPath || !exclusionsPath || !outputPath) {
     throw new Error("La extracción Magento V6.9 requiere input, exclusions y output explícitos.");
@@ -95,6 +97,7 @@ export async function extractMagentoTaxonomyV69({
       if (normalizeSku(item.sku) !== normalizeSku(identity.sku)) {
         throw new Error(`Magento devolvió otro SKU para ${identity.publicId}.`);
       }
+      onProductImage(identity.publicId, item.image?.url);
       const categories = Array.isArray(item.categories)
         ? item.categories.map(normalizeCategoryV69).filter((category) => category.level <= MAX_LEVEL)
         : [];

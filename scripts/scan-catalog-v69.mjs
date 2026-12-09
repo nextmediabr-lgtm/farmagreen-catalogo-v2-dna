@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -29,6 +30,8 @@ import {
 import { reconcileCatalogUsesV69 } from "./usage-taxonomy-v69.mjs";
 import {
   filterExcludedProductsV69,
+  privateImageUrlV69,
+  readBodyWithinLimit,
   prepareGcpCatalogV69,
   recalculateSnapshotV69,
 } from "./prepare-gcp-catalog-v69.mjs";
@@ -245,6 +248,105 @@ function policyEansV69(policy, kind) {
   );
 }
 
+function gpsPhotoPathV69(value, barcode) {
+  if (!privateImageUrlV69(value)) return null;
+  const url = new URL(value);
+  if (!url.pathname.startsWith("/media/catalog/product/")) return null;
+  const file = url.pathname.split("/").at(-1);
+  if (/placeholder|no[-_]?image/i.test(file)) return null;
+  const fileEan = file.match(/^(\d{8,14})(?:[_-]|\.)/)?.[1];
+  if (fileEan && fileEan !== barcode) return null;
+  return `${url.origin}${url.pathname}`;
+}
+
+async function gpsPhotoDigestV69(url, fetchImpl) {
+  try {
+    const response = await fetchImpl(url, {
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+      headers: { accept: "image/*", "user-agent": "Mozilla/5.0 FarmagreenCatalog/6.9" },
+    });
+    if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) {
+      await response.body?.cancel();
+      return null;
+    }
+    const body = await readBodyWithinLimit(response);
+    return body.length ? crypto.createHash("sha256").update(body).digest("hex") : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function auditCatalogGpsImagesV69({
+  catalog, sourceImages, addedPublicIds, fetchImpl, previousSourceDigests = {},
+}) {
+  const digestByUrl = new Map();
+  const digest = (url) => {
+    if (!url) return null;
+    if (!digestByUrl.has(url)) digestByUrl.set(url, gpsPhotoDigestV69(url, fetchImpl));
+    return digestByUrl.get(url);
+  };
+  const rows = new Array(catalog.products.length);
+  await mapLimit(catalog.products, 6, async (product, index) => {
+    const barcode = normalizeBarcode(product.barcode);
+    const added = addedPublicIds.has(product.publicId);
+    const source = gpsPhotoPathV69(sourceImages.get(product.publicId), barcode);
+    const published = product.images?.card || product.images?.original;
+    const currentUrl = !added && isPublishedGcsImageV69(published) ? published : null;
+    const agreed = added && source && (
+      gpsPhotoPathV69(product.images?.original || product.images?.card, barcode) === source ||
+      source.split("/").at(-1)?.match(/^(\d{8,14})(?:[_-]|\.)/)?.[1] === barcode
+    );
+    const [current, upstream] = await Promise.all([digest(currentUrl), digest(source)]);
+    rows[index] = { product, barcode, added, current, upstream, source, agreed };
+  });
+  const eansByDigest = new Map();
+  for (const row of rows) {
+    if (!row.barcode) continue;
+    for (const hash of [row.current, row.upstream].filter(Boolean)) {
+      if (!eansByDigest.has(hash)) eansByDigest.set(hash, new Set());
+      eansByDigest.get(hash).add(row.barcode);
+    }
+  }
+  const shared = (hash) => (eansByDigest.get(hash)?.size || 0) > 1;
+  const review = [];
+  const products = [];
+  const sourceDigests = {};
+  let publishedBytesDiffer = 0;
+  const expectedImageDigests = new Map();
+  const publishableAddedIds = new Set();
+  for (const { product, barcode, added, current, upstream, source, agreed } of rows) {
+    const previousDigest = previousSourceDigests[product.publicId];
+    if (upstream) sourceDigests[product.publicId] = upstream;
+    else if (previousDigest) sourceDigests[product.publicId] = previousDigest;
+    if (!added && current && upstream && current !== upstream) publishedBytesDiffer += 1;
+    const reason = !barcode ? "missing_ean"
+      : shared(current) || shared(upstream) ? "shared_image"
+      : !source || !upstream || (!added && !current) ? "unverified_image"
+      : added && !agreed ? "unconfirmed_source"
+      : !added && previousDigest && previousDigest !== upstream && current !== upstream ? "supplier_image_changed"
+      : null;
+    if (reason) review.push({ publicId: product.publicId, ean: barcode, reason, added });
+    // Preserve the last published image. A changed photo needs visual review;
+    // a matching filename does not prove that the packaging is correct.
+    if (!added) products.push(product);
+    else if (!reason) {
+      products.push({ ...product, images: { card: source, detail: source, original: source } });
+      expectedImageDigests.set(source, upstream);
+      publishableAddedIds.add(product.publicId);
+    }
+  }
+  return { catalog: { ...catalog, products }, review, publishableAddedIds, expectedImageDigests,
+    sourceDigests, publishedBytesDiffer };
+}
+
+function isPublishedGcsImageV69(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "storage.googleapis.com" && !url.username && !url.password;
+  } catch { return false; }
+}
+
 export async function finalizeCatalogDiscoveryV69({
   catalog,
   environment = process.env,
@@ -259,25 +361,52 @@ export async function finalizeCatalogDiscoveryV69({
   if (Number(pendingMetrics.positivePending || 0) || Number(pendingMetrics.negativePending || 0)) {
     throw new Error("El candidato V6.9 conserva cambios positivos o negativos pendientes.");
   }
-  const addedPublicIds = new Set(catalog.discoverySync.addedPublicIds || []);
-  let prepared = catalog;
+  let addedPublicIds = new Set(catalog.discoverySync.addedPublicIds || []);
+  const sourceImages = new Map();
+  let prepared = await rebuildTaxonomy({
+    catalog,
+    fetchImpl,
+    onProductImage: (publicId, url) => sourceImages.set(publicId, url),
+  });
+  let imageReview = [];
+  let imageSourceDigests = catalog.imageSourceDigestsV69 || {};
+  let publishedBytesDiffer = 0;
+  let expectedImageDigests;
+  if (sourceImages.size) {
+    const audited = await auditCatalogGpsImagesV69({
+      catalog: prepared, sourceImages, addedPublicIds, fetchImpl, previousSourceDigests: imageSourceDigests,
+    });
+    prepared = audited.catalog;
+    addedPublicIds = audited.publishableAddedIds;
+    imageReview = audited.review;
+    imageSourceDigests = audited.sourceDigests;
+    publishedBytesDiffer = audited.publishedBytesDiffer;
+    expectedImageDigests = audited.expectedImageDigests;
+  }
   if (addedPublicIds.size) {
     prepared = await prepareImages({
       catalog: prepared,
       addedPublicIds,
       environment,
       fetchImpl,
+      expectedImageDigests,
     });
   }
-  prepared = await rebuildTaxonomy({
-    catalog: prepared,
-    fetchImpl,
-  });
   prepared = reindexCatalogV69(prepared, catalog.discoverySync.completedAt);
   assertRuntimeAssetsV69(prepared.products);
   const discoverySync = {
     ...catalog.discoverySync,
     activationReady: true,
+    addedPublicIds: [...addedPublicIds],
+    imageReview,
+    metrics: {
+      ...pendingMetrics,
+      positive: addedPublicIds.size,
+      imageReviewPending: imageReview.length,
+      imagePublishedBytesDiffer: publishedBytesDiffer,
+      imageReviewHeldAdditions: imageReview.filter(({ added }) => added).length,
+      products: prepared.products.length,
+    },
     searchIndexedAt: catalog.discoverySync.completedAt,
     needsIndexedAt: catalog.discoverySync.completedAt,
     taxonomyIndexedAt: catalog.discoverySync.completedAt,
@@ -286,6 +415,7 @@ export async function finalizeCatalogDiscoveryV69({
   return {
     catalog: recalculateSnapshotV69({
       ...prepared,
+      imageSourceDigestsV69: imageSourceDigests,
       discoverySync,
       totalProducts: prepared.products.length,
     }),
@@ -299,6 +429,7 @@ export async function prepareNewProductImagesV69({
   environment = process.env,
   fetchImpl = globalThis.fetch,
   uploadAssets = uploadPreparedAssetsV69,
+  expectedImageDigests,
 } = {}) {
   const bucket = String(environment.V69_IMAGE_GCS_BUCKET || "").trim();
   const prefix = String(environment.V69_IMAGE_GCS_PREFIX || "v69/catalog-images").trim();
@@ -332,6 +463,8 @@ export async function prepareNewProductImagesV69({
       prefix,
       concurrency: 8,
       fetchImpl,
+      versionByImageContent: true,
+      expectedImageDigests,
     });
     await uploadAssets({
       storeDirectory,
@@ -359,6 +492,7 @@ export async function prepareNewProductImagesV69({
 export async function rebuildMagentoTaxonomyV69({
   catalog,
   fetchImpl = globalThis.fetch,
+  onProductImage,
 } = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "farmagreen-v69-weekly-taxonomy-"));
   const inputPath = path.join(directory, "catalog.json");
@@ -376,6 +510,7 @@ export async function rebuildMagentoTaxonomyV69({
       outputPath,
       fetchImpl,
       batchSize: 25,
+      onProductImage,
       now: () => new Date(catalog.discoverySync?.completedAt || Date.now()),
     });
     return attachMagentoTaxonomyV69(catalog, artifact);

@@ -131,6 +131,32 @@ test("la preparación rechaza imágenes que exceden el presupuesto de píxeles a
   }
 });
 
+test("la preparación rechaza una foto que cambió después de la auditoría", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "farmagreen-v69-photo-race-"));
+  const inputPath = path.join(directory, "catalog.json");
+  const exclusionsPath = path.join(directory, "exclusions.json");
+  const storeDirectory = path.join(directory, "store");
+  const fixture = fixtureCatalog();
+  const source = fixture.products[0].images.card;
+  await writeFile(inputPath, JSON.stringify({ ...fixture, products: [fixture.products[0]] }));
+  await writeFile(exclusionsPath, "{}");
+  try {
+    await assert.rejects(prepareGcpCatalogV69({
+      inputPath,
+      exclusionsPath,
+      outputPath: path.join(directory, "prepared.json"),
+      storeDirectory,
+      bucket: "farmagreen-test-images",
+      prefix: "v69/catalog-images",
+      expectedImageDigests: new Map([[source, "0".repeat(64)]]),
+      fetchImpl: async () => new Response("different image", { headers: { "content-type": "image/jpeg" } }),
+    }), /la imagen cambió después de la verificación/i);
+    assert.deepEqual(await readdir(storeDirectory), []);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 function fixtureCatalog() {
   const completedAt = "2026-08-03T10:00:00.000Z";
   return {

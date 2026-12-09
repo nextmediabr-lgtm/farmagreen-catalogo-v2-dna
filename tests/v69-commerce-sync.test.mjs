@@ -45,6 +45,7 @@ import {
   discoverySourcesV69,
   finalizeCatalogDiscoveryV69,
   reconcileCatalogChangesV69,
+  auditCatalogGpsImagesV69,
   reindexCatalogV69,
 } from "../scripts/scan-catalog-v69.mjs";
 
@@ -1757,3 +1758,49 @@ function responsiveGcsImages(slug) {
     responsive: { card: variants, detail: variants },
   };
 }
+
+
+test("la auditoría general conserva las fotos públicas y retiene altas con fotos compartidas", async () => {
+  const gps = (ean) => `https://gpsfarma.com/media/catalog/product/x/y/${ean}_1.jpg`;
+  const gcs = (key) => `https://storage.googleapis.com/catalogo/${key}.jpg`;
+  const existing = { publicId: "original", barcode: "7798008297180", images: { card: gcs("original") } };
+  const changed = { publicId: "changed", barcode: "7798008297159", images: { card: gcs("changed") } };
+  const shared = { publicId: "shared", barcode: "3337875694469", images: { card: gps("3337875694469") } };
+  const correct = { publicId: "correct", barcode: "7792981060021", images: { card: gps("7792981060021") } };
+  const wrong = { publicId: "wrong", barcode: "7792981062018", images: { card: gps("7792981060021") } };
+  const audited = await auditCatalogGpsImagesV69({
+    catalog: { products: [existing, changed, shared, correct, wrong] },
+    addedPublicIds: new Set(["shared", "correct", "wrong"]),
+    previousSourceDigests: { changed: "0".repeat(64) },
+    sourceImages: new Map([
+      [existing.publicId, gps(existing.barcode)],
+      [changed.publicId, gps(changed.barcode)],
+      [shared.publicId, gps(shared.barcode)],
+      [correct.publicId, gps(correct.barcode)],
+      [wrong.publicId, gps(correct.barcode)],
+    ]),
+    fetchImpl: async (url) => new Response(
+      new Map([
+        [gcs("original"), "same photo"],
+        [gps(existing.barcode), "same photo"],
+        [gcs("changed"), "old photo"],
+        [gps(changed.barcode), "new photo"],
+        [gps(shared.barcode), "same photo"],
+        [gps(correct.barcode), "unique photo"],
+      ]).get(url),
+      { headers: { "content-type": "image/jpeg" } },
+    ),
+  });
+  assert.deepEqual(audited.catalog.products.map(({ publicId }) => publicId), ["original", "changed", "correct"]);
+  assert.equal(audited.catalog.products[1], changed);
+  assert.deepEqual([...audited.publishableAddedIds], ["correct"]);
+  assert.equal(audited.expectedImageDigests.size, 1);
+  assert.equal(audited.publishedBytesDiffer, 1);
+  assert.match(audited.sourceDigests.changed, /^[a-f0-9]{64}$/);
+  assert.deepEqual(audited.review.map(({ publicId, reason }) => [publicId, reason]), [
+    ["original", "shared_image"],
+    ["changed", "supplier_image_changed"],
+    ["shared", "shared_image"],
+    ["wrong", "unverified_image"],
+  ]);
+});
