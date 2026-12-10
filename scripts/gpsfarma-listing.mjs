@@ -30,9 +30,16 @@ export function decodeEntities(value) {
   });
 }
 
+// Older snapshots contain the body of Magento Page Builder's <style> node
+// as plain text. Strip only complete, leading rules in that namespace.
+export function stripMagentoPageBuilderCssV69(value) {
+  return value.replace(/^(?:\s*#html-body\s*\[data-pb-style\s*=\s*(?:[a-z0-9_-]+|"[a-z0-9_-]+"|'[a-z0-9_-]+')\]\s*\{[^{}]*\})+\s*/i, "");
+}
+
 export function textFromHtml(value) {
   return decodeEntities(
     String(value || "")
+      .replace(/<(style|script)(?=[\s/>])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
       .replace(/<(br|\/p|\/li)\b[^>]*>/gi, "\n")
       .replace(/<li\b[^>]*>/gi, "• ")
       .replace(/<[^>]*>/g, " "),

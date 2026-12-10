@@ -9,6 +9,8 @@ import {
   candidateBrandMatchesProduct,
   normalizeProductText,
   productTitleMatchScore,
+  stripMagentoPageBuilderCssV69,
+  textFromHtml,
 } from "../scripts/gpsfarma-listing.mjs";
 import {
   DEFAULT_INVENTORY_SCOPE_V69,
@@ -357,6 +359,29 @@ test("una solicitud EAN retiene una alta para revisión sin afectar el resto del
   });
   assert.equal(finalized.discoverySync.activationReady, true);
   assert.equal(finalized.catalog.discoverySync.eanReviewCandidates[0].ean, ean);
+});
+
+test("el importador descarta CSS y scripts sin perder el texto visible de la ficha", () => {
+  const detail = parseProductDetailV69(`
+    <div class="product attribute description"><div class="value">
+      <STYLE type="text/css">#html-body [data-pb-style=AB123]{display:flex}</STYLE>
+      <script type="application/ld+json">{"name":"No aparece"}</script>
+      <div><p>Carnitine 1500 + Caffeine &amp; presentación de 60 cápsulas.</p>
+      <p>Usar según las instrucciones del envase.</p></div>
+    </div></div>
+  `);
+  assert.equal(detail.description, "Carnitine 1500 + Caffeine & presentación de 60 cápsulas.\n\nUsar según las instrucciones del envase.");
+  assert.equal(textFromHtml('<p>Texto íntegro.</p><style>regla sin cierre'), "Texto íntegro.");
+});
+
+test("la limpieza de un snapshot quita reglas de Page Builder y conserva el resto exacto", () => {
+  const clean = "Texto del producto.\n\nSegundo párrafo.";
+  const dirty = '#html-body [data-pb-style=A1]{display:flex}#html-body [data-pb-style="B2"]{margin:0} ' + clean;
+  assert.equal(stripMagentoPageBuilderCssV69(dirty), clean);
+  assert.equal(stripMagentoPageBuilderCssV69(clean), clean);
+  const quoted = "Texto que menciona #html-body [data-pb-style=A1]{display:flex}.";
+  assert.equal(stripMagentoPageBuilderCssV69(quoted), quoted);
+  assert.equal(stripMagentoPageBuilderCssV69("body {margin:0} Texto."), "body {margin:0} Texto.");
 });
 
 test("la ficha técnica resuelve la marca real y repara el legado de Productos Saludables", async () => {
