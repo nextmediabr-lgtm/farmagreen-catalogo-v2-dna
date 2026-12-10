@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -152,6 +153,39 @@ test("la preparación rechaza una foto que cambió después de la auditoría", a
       fetchImpl: async () => new Response("different image", { headers: { "content-type": "image/jpeg" } }),
     }), /la imagen cambió después de la verificación/i);
     assert.deepEqual(await readdir(storeDirectory), []);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("la auditoría y la preparación piden la misma representación negociada", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "farmagreen-v69-photo-accept-"));
+  const inputPath = path.join(directory, "catalog.json");
+  const exclusionsPath = path.join(directory, "exclusions.json");
+  const storeDirectory = path.join(directory, "store");
+  const fixture = fixtureCatalog();
+  const source = fixture.products[0].images.card;
+  const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#eee" } })
+    .jpeg().toBuffer();
+  await writeFile(inputPath, JSON.stringify({ ...fixture, products: [fixture.products[0]] }));
+  await writeFile(exclusionsPath, "{}");
+  try {
+    const actual = await prepareGcpCatalogV69({
+      inputPath,
+      exclusionsPath,
+      outputPath: path.join(directory, "prepared.json"),
+      storeDirectory,
+      bucket: "farmagreen-test-images",
+      prefix: "v69/catalog-images",
+      versionByImageContent: true,
+      expectedImageDigests: new Map([[source, crypto.createHash("sha256").update(image).digest("hex")]]),
+      fetchImpl: async (url, options) => {
+        assert.equal(url, source);
+        assert.equal(options.headers.accept, "image/*");
+        return new Response(image, { headers: { "content-type": "image/jpeg" } });
+      },
+    });
+    assert.equal(actual.products, 1);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

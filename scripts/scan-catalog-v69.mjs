@@ -29,6 +29,7 @@ import {
 } from "./build-local-v7-beta.mjs";
 import { reconcileCatalogUsesV69 } from "./usage-taxonomy-v69.mjs";
 import {
+  AUDITED_IMAGE_ACCEPT_V69,
   filterExcludedProductsV69,
   privateImageUrlV69,
   readBodyWithinLimit,
@@ -264,7 +265,7 @@ async function gpsPhotoDigestV69(url, fetchImpl) {
     const response = await fetchImpl(url, {
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
-      headers: { accept: "image/*", "user-agent": "Mozilla/5.0 FarmagreenCatalog/6.9" },
+      headers: { accept: AUDITED_IMAGE_ACCEPT_V69, "user-agent": "Mozilla/5.0 FarmagreenCatalog/6.9" },
     });
     if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) {
       await response.body?.cancel();
@@ -290,6 +291,12 @@ export async function auditCatalogGpsImagesV69({
   await mapLimit(catalog.products, 6, async (product, index) => {
     const barcode = normalizeBarcode(product.barcode);
     const added = addedPublicIds.has(product.publicId);
+    const approval = catalog.verifiedProductImagesV69?.[barcode];
+    if (approval) {
+      const verifiedImages = normalizeSku(product.sku) === normalizeSku(approval.sku) ? approval.images : null;
+      rows[index] = { product, barcode, added, approval, verifiedImages };
+      return;
+    }
     const source = gpsPhotoPathV69(sourceImages.get(product.publicId), barcode);
     const published = product.images?.card || product.images?.original;
     const currentUrl = !added && isPublishedGcsImageV69(published) ? published : null;
@@ -315,12 +322,22 @@ export async function auditCatalogGpsImagesV69({
   let publishedBytesDiffer = 0;
   const expectedImageDigests = new Map();
   const publishableAddedIds = new Set();
-  for (const { product, barcode, added, current, upstream, source, agreed } of rows) {
+  const verifiedAddedIds = new Set();
+  for (const { product, barcode, added, current, upstream, source, agreed, approval, verifiedImages } of rows) {
+    if (verifiedImages) {
+      products.push({ ...product, images: verifiedImages });
+      if (added) {
+        publishableAddedIds.add(product.publicId);
+        verifiedAddedIds.add(product.publicId);
+      }
+      continue;
+    }
     const previousDigest = previousSourceDigests[product.publicId];
     if (upstream) sourceDigests[product.publicId] = upstream;
     else if (previousDigest) sourceDigests[product.publicId] = previousDigest;
     if (!added && current && upstream && current !== upstream) publishedBytesDiffer += 1;
-    const reason = !barcode ? "missing_ean"
+    const reason = approval ? "unconfirmed_source"
+      : !barcode ? "missing_ean"
       : shared(current) || shared(upstream) ? "shared_image"
       : !source || !upstream || (!added && !current) ? "unverified_image"
       : added && !agreed ? "unconfirmed_source"
@@ -336,7 +353,7 @@ export async function auditCatalogGpsImagesV69({
       publishableAddedIds.add(product.publicId);
     }
   }
-  return { catalog: { ...catalog, products }, review, publishableAddedIds, expectedImageDigests,
+  return { catalog: { ...catalog, products }, review, publishableAddedIds, verifiedAddedIds, expectedImageDigests,
     sourceDigests, publishedBytesDiffer };
 }
 
@@ -372,21 +389,24 @@ export async function finalizeCatalogDiscoveryV69({
   let imageSourceDigests = catalog.imageSourceDigestsV69 || {};
   let publishedBytesDiffer = 0;
   let expectedImageDigests;
-  if (sourceImages.size) {
+  let verifiedAddedIds = new Set();
+  if (sourceImages.size || Object.keys(prepared.verifiedProductImagesV69 || {}).length) {
     const audited = await auditCatalogGpsImagesV69({
       catalog: prepared, sourceImages, addedPublicIds, fetchImpl, previousSourceDigests: imageSourceDigests,
     });
     prepared = audited.catalog;
     addedPublicIds = audited.publishableAddedIds;
+    verifiedAddedIds = audited.verifiedAddedIds;
     imageReview = audited.review;
     imageSourceDigests = audited.sourceDigests;
     publishedBytesDiffer = audited.publishedBytesDiffer;
     expectedImageDigests = audited.expectedImageDigests;
   }
-  if (addedPublicIds.size) {
+  const imagesToPrepare = new Set([...addedPublicIds].filter((id) => !verifiedAddedIds.has(id)));
+  if (imagesToPrepare.size) {
     prepared = await prepareImages({
       catalog: prepared,
-      addedPublicIds,
+      addedPublicIds: imagesToPrepare,
       environment,
       fetchImpl,
       expectedImageDigests,

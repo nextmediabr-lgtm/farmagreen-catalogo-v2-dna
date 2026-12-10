@@ -1829,3 +1829,41 @@ test("la auditoría general conserva las fotos públicas y retiene altas con fot
     ["wrong", "unverified_image"],
   ]);
 });
+
+
+test("el scan semanal conserva una foto verificada y la reutiliza en un alta del mismo EAN y SKU", async () => {
+  const completedAt = "2026-12-10T10:00:00.000Z";
+  const barcode = "7791600065362";
+  const before = product("p-verified", "Caro Cuore x 90 ml", {
+    barcode, sku: "217461", images: responsiveGcsImages("gps-incorrecta"),
+  });
+  const verifiedImages = responsiveGcsImages("revision-verificada");
+  const catalog = discoveryBaseCatalog([before], completedAt);
+  catalog.verifiedProductImagesV69 = { [barcode]: { sku: "217461", images: verifiedImages } };
+  catalog.discoverySync = { completedAt, status: "completed", addedPublicIds: [before.publicId] };
+  catalog.products[0].magentoTaxonomyAttached = true;
+  const final = await finalizeCatalogDiscoveryV69({
+    catalog,
+    rebuildTaxonomy: async ({ catalog, onProductImage }) => {
+      onProductImage(before.publicId, "https://gpsfarma.com/media/catalog/product/xincorrecta.jpg");
+      return catalog;
+    },
+    fetchImpl: async () => assert.fail("Una foto verificada no consulta al proveedor"),
+    prepareImages: async () => assert.fail("Una foto verificada no se regenera"),
+  });
+  assert.deepEqual(final.catalog.products[0].images, verifiedImages);
+  assert.deepEqual(final.discoverySync.addedPublicIds, [before.publicId]);
+  assert.deepEqual(final.discoverySync.imageReview, []);
+  const existing = await auditCatalogGpsImagesV69({
+    catalog, sourceImages: new Map(), addedPublicIds: new Set(),
+    fetchImpl: async () => assert.fail("La ficha activa conserva la foto verificada"),
+  });
+  assert.deepEqual(existing.catalog.products[0].images, verifiedImages);
+  const wrongSku = await auditCatalogGpsImagesV69({
+    catalog: { ...catalog, products: [{ ...before, sku: "sustituto" }] },
+    sourceImages: new Map(), addedPublicIds: new Set([before.publicId]),
+    fetchImpl: async () => assert.fail("El SKU alternativo queda para revisión"),
+  });
+  assert.equal(wrongSku.catalog.products.length, 0);
+  assert.equal(wrongSku.review[0].reason, "unconfirmed_source");
+});

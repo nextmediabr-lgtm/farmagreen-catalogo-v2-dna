@@ -12,6 +12,7 @@ const MAX_DERIVATIVE_BYTES = 4_000_000;
 const DEFAULT_CONCURRENCY = 8;
 const RESPONSIVE_WIDTHS = [320, 640, 1000];
 const JPEG_RESPONSIVE_WIDTHS = [320, 640];
+export const AUDITED_IMAGE_ACCEPT_V69 = "image/*";
 
 export function privateImageUrlV69(value) {
   try {
@@ -169,7 +170,11 @@ export async function prepareGcpCatalogV69({
       redirect: "error",
       signal: AbortSignal.timeout(20_000),
       headers: {
-        accept: "image/avif,image/webp,image/png,image/jpeg,image/*",
+        // The digest was computed against this representation. GPS can serve
+        // different bytes for the same URL when the Accept header differs.
+        accept: expectedImageDigests.has(sourceUrl)
+          ? AUDITED_IMAGE_ACCEPT_V69
+          : "image/avif,image/webp,image/png,image/jpeg,image/*",
         "user-agent": "Mozilla/5.0 FarmagreenCatalog/6.9",
       },
     });
