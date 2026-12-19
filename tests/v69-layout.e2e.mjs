@@ -523,8 +523,8 @@ test("V6.9 renderiza stock, orden, exclusividad y 5/2 columnas sin fuga del prov
       waitUntil: "domcontentloaded",
     });
     await page.locator("#gridV69 .v66-card").first().waitFor();
-    assert.match(await page.locator('link[rel="stylesheet"]').getAttribute("href"), /styles-v6-9-5\.css$/);
-    const localCssResponse = await page.request.get(`${runtime.origin}/styles-v6-9-5.css`);
+    assert.match(await page.locator('link[rel="stylesheet"]').getAttribute("href"), /styles-v6-9-6\.css$/);
+    const localCssResponse = await page.request.get(`${runtime.origin}/styles-v6-9-6.css`);
     assert.equal(localCssResponse.status(), 200);
     if (!remoteOrigin) assert.equal(localCssResponse.headers()["cache-control"], "no-store");
     assert.equal(await firstRowColumns(page), 5);
@@ -1044,6 +1044,15 @@ test("V6.9 renderiza stock, orden, exclusividad y 5/2 columnas sin fuga del prov
     assert.equal(await firstRowColumns(page), 2);
     assert.equal(await hasHorizontalOverflow(page), false);
     assert.ok(await page.locator(".top").evaluate((element) => element.getBoundingClientRect().height <= 64));
+    assert.equal(await page.locator(".v69-footer-whatsapp svg").isVisible(), true);
+    await page.locator(".v69-footer .footlink").click();
+    await page.waitForURL(runtime.origin + "/beneficios");
+    assert.equal(await page.locator(".guide li").count(), 4);
+    assert.equal(await hasHorizontalOverflow(page), false);
+    assert.deepEqual(await page.locator(".phones a").evaluateAll(links => links.map(link => link.href)),
+      ["https://wa.me/5493417234000", "https://wa.me/5493417234001"]);
+    await page.goBack();
+    await page.waitForURL(mobileReturnUrl);
     assert.ok(
       await page.locator("#catalogTitleV69").evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     );

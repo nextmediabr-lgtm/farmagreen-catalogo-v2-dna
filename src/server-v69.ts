@@ -15,6 +15,7 @@ import {
   type CommerceRuntimeV69,
 } from "./commerce-runtime-v69.js";
 import {
+  benefitsPageV69,
   catalogPageV69,
   couponConsultationV69,
   catalogV69,
@@ -221,25 +222,29 @@ export async function handleV69Request(
 ) {
   const publicAliasesEnabled =
     environment.V69_ENABLE_PRODUCTION === "1" || environment.V69_LOCAL_PREVIEW === "1";
-  // A stateless, same-origin shortcut for this coupon catalog. No arbitrary
-  // destination or caller-supplied filters can replace the campaign selection.
-  if (publicAliasesEnabled && (pathname === "/c" || pathname.startsWith("/c/"))) {
+  // Only aliases configured for the campaign can redirect to its catalog.
+  const alias = publicAliasesEnabled ? /^\/([a-z][0-9][a-z0-9]{6})$/.exec(pathname)?.[1] : undefined;
+  let couponCode: unknown;
+  if (alias && environment.V69_COUPON_ALIASES) {
+    const aliases = JSON.parse(environment.V69_COUPON_ALIASES) as Record<string, unknown>;
+    if (Object.hasOwn(aliases, alias)) couponCode = aliases[alias];
+  }
+  if (typeof couponCode === "string" && /^FG-D[A-F0-9]{12}$/.test(couponCode)) {
     const method = request?.method || "GET";
-    const match = /^\/c\/(FG-D[A-F0-9]{12})$/.exec(pathname);
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("X-Robots-Tag", "noindex, nofollow");
     if (method !== "GET" && method !== "HEAD") {
       response.statusCode = 405;
       response.setHeader("Allow", "GET, HEAD");
-    } else if (!match || url.search !== "") {
+    } else if (url.search !== "") {
       response.statusCode = 400;
     } else {
       const params = new URLSearchParams({
         scope: "todo",
         q: "6551+6338+6614+6317+6512",
         orden: "disponibilidad",
-        cupon: match[1],
+        cupon: couponCode,
       });
       response.statusCode = 302;
       response.setHeader("Location", "/?" + params.toString());
@@ -271,6 +276,7 @@ export async function handleV69Request(
   const servesPublicCatalog = pathname === "/catalogo" && publicAliasesEnabled;
   const servesShortProduct = pathname.startsWith("/p/") && publicAliasesEnabled;
   const isV69Route =
+    (pathname === "/beneficios" && publicAliasesEnabled) ||
     servesPublicHome ||
     (pathname === "/inicio" && publicAliasesEnabled) ||
     servesPublicCatalog ||
@@ -292,6 +298,11 @@ export async function handleV69Request(
 
   if (environment.NODE_ENV === "production" && environment.V69_ENABLE_PRODUCTION !== "1") {
     sendTextV69(response, "V6.9 todavía no está habilitada para esta ejecución.", 503);
+    return true;
+  }
+
+  if (pathname === "/beneficios") {
+    sendHtmlV69(response, benefitsPageV69(publicOriginV69(url.origin, environment)), 200, request);
     return true;
   }
 

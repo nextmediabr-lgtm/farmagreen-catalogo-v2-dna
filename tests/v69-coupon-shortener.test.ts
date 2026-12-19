@@ -5,19 +5,24 @@ import { createServer } from 'node:http';
 import { handleV69Request } from '../src/server-v69.js';
 import { couponContextUrlV69 } from '../scripts/coupon-context-v69.mjs';
 
+const environment = {
+  V69_ENABLE_PRODUCTION: '1',
+  V69_COUPON_ALIASES: JSON.stringify({ a6k9m2qx: 'FG-D000000000001', c8s1r9wy: 'FG-D012345ABCDEF' }),
+};
+
 async function invoke(path: string, method = 'GET') {
   const headers: Record<string, string> = {};
   const response = { statusCode: 0, setHeader: (name: string, value: string) => { headers[name] = value; }, end: () => {} };
   const url = new URL(path, 'https://farmagreenrosario.com.ar');
   const handled = await handleV69Request(response as unknown as http.ServerResponse, url, url.pathname,
-    { V69_ENABLE_PRODUCTION: '1' }, undefined, { method } as http.IncomingMessage);
+    environment, undefined, { method } as http.IncomingMessage);
   return { handled, status: response.statusCode, headers };
 }
 
 test('enlace corto conserva catálogo, código y consulta desde producto', async () => {
-  for (const code of ['FG-D000000000001', 'FG-D012345ABCDEF']) {
+  for (const [alias, code] of Object.entries(JSON.parse(environment.V69_COUPON_ALIASES))) {
     for (const method of ['GET', 'HEAD']) {
-      const result = await invoke('/c/' + code, method);
+      const result = await invoke('/' + alias, method);
       assert.equal(result.handled, true);
       assert.equal(result.status, 302);
       const target = new URL(result.headers.Location, 'https://farmagreenrosario.com.ar');
@@ -42,14 +47,17 @@ test('enlace corto conserva catálogo, código y consulta desde producto', async
 });
 
 test('enlace corto no acepta destinos, filtros ni códigos alterados', async () => {
-  for (const path of ['/c', '/c/', '/c/bad', '/c/fg-d012345abcdef', '/c/FG-D000000000001/extra',
-    '/c/FG-D000000000001%0d%0aLocation:evil', '/c/FG-D000000000001?url=https://evil.test',
-    '/c/FG-D000000000001?cupon=FG-D000000000002', '/c/FG-D000000000001?q=otro']) {
+  for (const path of ['/a6k9m2qx?url=https://evil.test', '/a6k9m2qx?cupon=FG-D000000000002', '/a6k9m2qx?q=otro']) {
     const result = await invoke(path);
     assert.equal(result.status, 400, path);
     assert.equal(result.headers.Location, undefined, path);
   }
-  const post = await invoke('/c/FG-D000000000001', 'POST');
+  for (const path of ['/a6k9m2qz', '/A6K9M2QX', '/a6k9m2qx/extra', '/a6k9m2qx%0d%0aLocation:evil']) {
+    const result = await invoke(path);
+    assert.equal(result.handled, false, path);
+    assert.equal(result.headers.Location, undefined, path);
+  }
+  const post = await invoke('/a6k9m2qx', 'POST');
   assert.equal(post.status, 405);
   assert.equal(post.headers.Allow, 'GET, HEAD');
   assert.equal(post.headers.Location, undefined);
@@ -58,7 +66,7 @@ test('enlace corto no acepta destinos, filtros ni códigos alterados', async () 
 test('servidor HTTP devuelve el atajo sin cargar el catálogo', async () => {
   const server = createServer((request, response) => {
     const url = new URL(request.url || '/', 'https://farmagreenrosario.com.ar');
-    void handleV69Request(response, url, url.pathname, { V69_ENABLE_PRODUCTION: '1' }, undefined, request)
+    void handleV69Request(response, url, url.pathname, environment, undefined, request)
       .then(handled => { if (!handled) { response.statusCode = 404; response.end(); } })
       .catch(error => { response.statusCode = 500; response.end(String(error)); });
   });
@@ -67,12 +75,12 @@ test('servidor HTTP devuelve el atajo sin cargar el catálogo', async () => {
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
     const origin = 'http://127.0.0.1:' + address.port;
-    const response = await fetch(origin + '/c/FG-D000000000001', { redirect: 'manual' });
+    const response = await fetch(origin + '/a6k9m2qx', { redirect: 'manual' });
     assert.equal(response.status, 302);
     const target = new URL(response.headers.get('location')!, origin);
     assert.equal(target.searchParams.get('cupon'), 'FG-D000000000001');
     assert.equal(target.searchParams.get('q'), '6551+6338+6614+6317+6512');
-    const invalid = await fetch(origin + '/c/FG-D000000000001?url=https://evil.test', { redirect: 'manual' });
+    const invalid = await fetch(origin + '/a6k9m2qx?url=https://evil.test', { redirect: 'manual' });
     assert.equal(invalid.status, 400);
     assert.equal(invalid.headers.get('location'), null);
   } finally {

@@ -578,8 +578,8 @@ test("SSR V6.9 respeta los órdenes, filtra sin stock y mantiene marca/necesidad
       assert.doesNotMatch(html, /Disponible para Entrega/);
     }
     assert.match(html, /id="sortV69" name="orden"/);
-    assert.match(html, /app-v6-9-24\.js/);
-    assert.match(html, /styles-v6-9-5\.css/);
+    assert.match(html, /app-v6-9-25\.js/);
+    assert.match(html, /styles-v6-9-6\.css/);
     assert.equal((html.match(/<link rel="stylesheet"/g) || []).length, 1);
     assert.doesNotMatch(html, /app-v6-8\.js|styles-v6-8\.css/i);
     assert.doesNotMatch(html, /gpsfarma/i);
@@ -878,12 +878,13 @@ test("V6.9.1 publica robots y un sitemap completo con fecha de sincronización",
   const robots = robotsTxtV69(origin);
   const sitemap = sitemapXmlV69(catalog, origin);
   assert.equal(robots, `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
-  assert.equal((sitemap.match(/<url>/g) || []).length, catalog.products.length + 2);
-  assert.equal((sitemap.match(/<loc>/g) || []).length, catalog.products.length + 2);
+  assert.equal((sitemap.match(/<url>/g) || []).length, catalog.products.length + 3);
+  assert.equal((sitemap.match(/<loc>/g) || []).length, catalog.products.length + 3);
   assert.match(sitemap, new RegExp(`<loc>${origin}/<\\/loc>`));
   assert.match(sitemap, new RegExp(`<loc>${origin}/catalogo<\\/loc>`));
+  assert.ok(sitemap.includes(`<loc>${origin}/beneficios</loc>`));
   assert.ok(catalog.products.every((product) => sitemap.includes(`<loc>${origin}/p/${product.publicId}</loc>`)));
-  assert.equal((sitemap.match(new RegExp(`<lastmod>${sitemapLastmodV69(catalog)}</lastmod>`, "g")) || []).length, catalog.products.length + 2);
+  assert.equal((sitemap.match(new RegExp(`<lastmod>${sitemapLastmodV69(catalog)}</lastmod>`, "g")) || []).length, catalog.products.length + 3);
 });
 
 test("V6.9 limita promociones por marca en API, catálogo, ficha y oferta estructurada", async () => {
@@ -957,8 +958,8 @@ test("los activos versionados V6.9 usan Brotli y caché inmutable fuera del prev
   const origin = await listen(server);
   try {
     const [appResponse, cssResponse, logoResponse] = await Promise.all([
-      fetch(`${origin}/app-v6-9-24.js`, { headers: { "accept-encoding": "br" } }),
-      fetch(`${origin}/styles-v6-9-5.css`, { headers: { "accept-encoding": "br" } }),
+      fetch(`${origin}/app-v6-9-25.js`, { headers: { "accept-encoding": "br" } }),
+      fetch(`${origin}/styles-v6-9-6.css`, { headers: { "accept-encoding": "br" } }),
       fetch(`${origin}/logo_farmagreen-v69-1.png`, { headers: { "accept-encoding": "br" } }),
     ]);
     for (const response of [appResponse, cssResponse]) {
@@ -1017,10 +1018,10 @@ test("servidor V6.9 local publica API mínima, PDP de disponibilidad y rechaza p
       fetch(`${origin}/catalogo-v6-9/`),
       fetch(`${origin}/api/catalog-v6-9`),
       fetch(`${origin}/api/catalog-v6-9/health`),
-      fetch(`${origin}/app-v6-9-24.js`),
+      fetch(`${origin}/app-v6-9-25.js`),
       fetch(`${origin}/analytics-v69-5.js`),
       fetch(`${origin}/meta-pixel-v69-4.js`),
-      fetch(`${origin}/styles-v6-9-5.css`),
+      fetch(`${origin}/styles-v6-9-6.css`),
       fetch(`${origin}/farmagreen-social-preview-v69-social-2.png`),
       fetch(`${origin}/robots.txt`),
       fetch(`${origin}/sitemap.xml`),
@@ -1135,15 +1136,15 @@ test("servidor V6.9 local publica API mínima, PDP de disponibilidad y rechaza p
     assert.match(home, /Farmacia y Dermocosmetica, Catalogo de Precios y Promociones/);
     assert.match(home, /farmagreen-social-preview-v69-social-2\.png/);
     assert.equal((root.match(/<link rel="stylesheet"/g) || []).length, 1);
-    assert.match(root, /styles-v6-9-5\.css/);
+    assert.match(root, /styles-v6-9-6\.css/);
     assert.match(root, /measurement-loader-v69-3\.js/);
-    assert.match(root, /app-v6-9-24\.js/);
+    assert.match(root, /app-v6-9-25\.js/);
     assert.match(root, /data-analytics-src="\/analytics-v69-5\.js"/);
     assert.match(root, /data-meta-src="\/meta-pixel-v69-4\.js"/);
-    assert.ok(root.indexOf("measurement-loader-v69-3.js") < root.indexOf("app-v6-9-24.js"));
+    assert.ok(root.indexOf("measurement-loader-v69-3.js") < root.indexOf("app-v6-9-25.js"));
     assert.equal((root.match(/logo_farmagreen-v69-1\.png/g) || []).length >= 2, true);
     assert.match(robots, new RegExp(`Sitemap: ${origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/sitemap\\.xml`));
-    assert.equal((sitemap.match(/<url>/g) || []).length, api.totalProducts + 2);
+    assert.equal((sitemap.match(/<url>/g) || []).length, api.totalProducts + 3);
     assert.ok(api.products.every((product) => sitemap.includes(`<loc>${origin}/p/${product.publicId}</loc>`)));
     assert.doesNotMatch(root, /"products":\[/);
     assert.doesNotMatch(html, /"products":\[/);
@@ -1383,4 +1384,28 @@ test("servidor V6.9 local publica API mínima, PDP de disponibilidad y rechaza p
     true,
   );
   assert.equal(sourceImageBridgeEnabled({ NODE_ENV: "production", V69_LOCAL_PREVIEW: "1" }), false);
+});
+
+test("Beneficios ofrece los dos canales de atención y explica cómo pedir el cupón y suspender descuentos", async () => {
+  const server = app({ V69_LOCAL_PREVIEW: "1" });
+  const origin = await listen(server);
+  try {
+    const response = await fetch(origin + "/beneficios?cupon=FG-TEST-7");
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /FarmaGreen Beneficios/);
+    assert.match(html, /href="\/beneficios" aria-current="page"/);
+    assert.match(html, /Quiero mi cupón/);
+    assert.match(html, /@farmagreenrosario/);
+    assert.match(html, /respondé <b>BAJA<\/b> al canal de Beneficios/);
+    assert.doesNotMatch(html, /FG-TEST-7|7560196|data-demo/);
+    for (const phone of ["5493417234000", "5493417234001"]) {
+      assert.ok(html.includes(`href="https://wa.me/${phone}"`));
+    }
+    const css = await fetch(origin + "/styles-v6-9-6.css");
+    assert.equal(css.status, 200);
+    assert.match(css.headers.get("content-type") || "", /text\/css/);
+  } finally {
+    await close(server);
+  }
 });

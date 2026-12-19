@@ -16,7 +16,7 @@ test("visitas con código individual no inicializan tags externos ni almacenamie
 });
 
 test("cupón individual sobrevive a portada, filtros, producto y regreso sin perder la selección", () => {
-  for (const href of ["/", "/catalogo?scope=todo&q=solar#productos-v69", "/p/test-product", "/marcas", "/buscar"]) {
+  for (const href of ["/", "/catalogo?scope=todo&q=solar#productos-v69", "/p/test-product", "/marcas", "/buscar", "/beneficios"]) {
     const target = new URL(couponContextUrlV69(href, code, origin), origin);
     assert.equal(target.searchParams.get("cupon"), code);
     const original = new URL(href, origin);

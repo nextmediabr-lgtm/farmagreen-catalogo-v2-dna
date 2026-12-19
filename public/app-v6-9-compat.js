@@ -142,7 +142,7 @@ function couponContextUrlV69(href, value, base, basePath = "") {
         if (prefix && !target.pathname.startsWith(prefix + "/") && target.pathname !== prefix)
             return href;
         const route = target.pathname.slice(prefix.length) || "/";
-        if (!/^\/(?:catalogo(?:-v6-9)?|p\/[^/]+|marcas(?:\/[^/]+)?|buscar|productos|ofertas)?\/?$/.test(route))
+        if (!/^\/(?:catalogo(?:-v6-9)?|p\/[^/]+|marcas(?:\/[^/]+)?|buscar|productos|ofertas|beneficios)?\/?$/.test(route))
             return href;
         target.searchParams.set("cupon", code);
         return href.startsWith("/") ? target.pathname + target.search + target.hash : target.href;

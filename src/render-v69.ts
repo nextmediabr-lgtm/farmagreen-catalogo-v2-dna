@@ -610,6 +610,7 @@ export function sitemapXmlV69(catalog: CatalogV69, origin: string) {
   const lastmod = sitemapLastmodV69(catalog);
   const urls = [
     absolute(base, HOME_ROUTE),
+    absolute(base, "/beneficios"),
     absolute(base, CATALOG_ROUTE),
     ...catalog.products.map((product) => absolute(base, publicProductPathV69(product))),
   ];
@@ -707,8 +708,57 @@ function pharmacySchemaV69(origin: string) {
   };
 }
 
-function footerV69() {
-  return `<footer class="v69-footer" aria-label="Información de Farmagreen Rosario"><div class="v69-footer-business"><strong>${BUSINESS_NAME}</strong><span>${BUSINESS_ADDRESS}</span></div><a class="v69-footer-instagram" href="${INSTAGRAM_URL}" target="_blank" rel="noopener noreferrer" aria-label="Instagram de Farmagreen Rosario">${instagramIcon()}<span>@farmagreenrosario</span></a><div class="v69-footer-contact"><span>Horarios: consultá por WhatsApp</span><a href="${wa("Hola Farmagreen Rosario, quiero consultar horarios y disponibilidad.")}">WhatsApp +54 9 341 723-4000</a></div></footer>`;
+export function benefitsPageV69(origin: string) {
+  return shell69(
+    "FarmaGreen Beneficios | FarmaGreen Rosario",
+    "Cómo pedir y usar tu cupón de FarmaGreen Rosario y consultar a una asesora por WhatsApp.",
+    `
+<section class="guide">
+<h1>FarmaGreen Beneficios</h1>
+<p>El programa de FarmaGreen Rosario para recibir cupones y descuentos por WhatsApp.</p>
+<h2>¿Cómo funciona tu cupón?</h2><ol>
+<li><h3>Recibí la promoción</h3><p>Te enviamos la oferta por WhatsApp desde <b>@farmagreenrosario</b>.</p></li>
+<li><h3>Pedí tu cupón</h3><p>Tocá <b>«Quiero mi cupón»</b> en el mensaje. Tu código personal llega en ese mismo chat.</p></li>
+<li><h3>Elegí tus productos</h3><p>Buscá en el <a href="${u(HOME_ROUTE)}">catálogo</a> los productos incluidos en la promoción.</p></li>
+<li><h3>Usá tu código</h3><p>Mostralo en el local o compartilo con una asesora al hacer tu pedido por WhatsApp, antes de que venza.</p></li>
+</ol><p class="terms">Consultá la vigencia y las condiciones de cada promoción en el mensaje que recibiste.</p>
+<div class="fgactions"><a href="${u(HOME_ROUTE)}">Ver catálogo</a><a href="#atencion">Consultar a una asesora</a></div>
+</section>`,
+    {
+      origin,
+      canonicalPath: "/beneficios",
+      bodyClass: "v65 v66 v67 v69 bpage",
+      links: [
+        { href: "/#productos-v69", label: "Ofertas" },
+        { href: "/#marcas-v69", label: "Marcas" },
+        { href: "/#buscar-v69", label: "Buscar" },
+        { href: "/?scope=todo#productos-v69", label: "Productos" },
+      ],
+    },
+  );
+}
+
+function footerV69(onBenefits: boolean) {
+  return `<footer class="v69-footer" id="atencion" aria-label="Información de Farmagreen Rosario">
+    <section class="fg-program">
+      <a class="footlink" href="${u("/beneficios")}"${onBenefits ? ' aria-current="page"' : ""}>FarmaGreen Beneficios</a>
+      <strong class="v69-footer-whatsapp" aria-label="WhatsApp Beneficios @farmagreenrosario">${waIcon()}<span>@farmagreenrosario</span></strong>
+      <p>Canal automatizado exclusivo para la recepción de beneficios y cupones.</p>
+    </section>
+    <a class="v69-footer-instagram" href="${INSTAGRAM_URL}" target="_blank" rel="noopener noreferrer" aria-label="Instagram de Farmagreen Rosario">${instagramIcon()}<span>@farmagreenrosario</span></a>
+    <section class="v69-footer-contact">
+      <h3>Atención, consultas y pedidos</h3>
+      <p>Hablá con una asesora por WhatsApp.</p>
+      <div class="phones">
+        <a href="https://wa.me/5493417234000">${waIcon()}+54 9 341 723-4000</a>
+        <a href="https://wa.me/5493417234001">${waIcon()}+54 9 341 723-4001</a>
+      </div>
+    </section>
+    <div class="v69-footer-business"><strong>FarmaGreen Rosario</strong><span>${BUSINESS_ADDRESS}</span>
+      <a href="${wa("Hola Farmagreen Rosario, quiero consultar horarios y disponibilidad.")}">Horarios: consultá por WhatsApp</a>
+    </div>
+    <p class="optout">Para suspender la recepción de descuentos, respondé <b>BAJA</b> al canal de Beneficios.</p>
+  </footer>`;
 }
 
 type QueryState = { q: string; brand: string; need: string; view: string; scope: "ofertas" | "todo"; sort: SortV69 };
@@ -1305,7 +1355,7 @@ function shell69(title: string, description: string, body: string, options: Shel
     ? `<meta property="og:image" content="${e(ogImage)}">${ogImage.startsWith("https://") ? `<meta property="og:image:secure_url" content="${e(ogImage)}">` : ""}${options.ogImageType ? `<meta property="og:image:type" content="${e(options.ogImageType)}">` : ""}${options.ogImageWidth ? `<meta property="og:image:width" content="${options.ogImageWidth}">` : ""}${options.ogImageHeight ? `<meta property="og:image:height" content="${options.ogImageHeight}">` : ""}${options.ogImageAlt ? `<meta property="og:image:alt" content="${e(options.ogImageAlt)}">` : ""}`
     : "";
   const og = `<meta property="og:type" content="${e(options.ogType || "website")}"><meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(description)}"><meta property="og:site_name" content="Farmagreen Rosario"><meta property="og:locale" content="es_AR">${canonicalUrl ? `<meta property="og:url" content="${e(canonicalUrl)}">` : ""}${ogImageMeta}<meta name="twitter:card" content="${ogImage ? "summary_large_image" : "summary"}">${ogImage ? `<meta name="twitter:image" content="${e(ogImage)}">` : ""}${options.ogImageAlt ? `<meta name="twitter:image:alt" content="${e(options.ogImageAlt)}">` : ""}`;
-  return `<!doctype html><html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow"><title>${e(title)}</title><meta name="description" content="${e(description)}">${canonical}${og}<link rel="icon" href="${u("/logo_farmagreen-v69-1.png")}"><link rel="stylesheet" href="${u("/styles-v6-9-5.css")}"></head><body${options.bodyClass ? ` class="${e(options.bodyClass)}"` : ""}><header class="top"><a href="${u(homeHref)}" class="brandmark" aria-label="Ir al inicio de Farmagreen"><img src="${u("/logo_farmagreen-v69-1.png")}" alt="Farmagreen" width="640" height="122"></a><div class="toplinks">${links.map((link) => `<a href="${u(link.href)}"${link.active ? ' class="is-active"' : ""}${link.nav ? ` data-nav="${e(link.nav)}"` : ""}${link.historyBack ? ' data-history-back aria-label="Volver a la página anterior"' : ""}>${e(link.label)}</a>`).join("")}</div><a class="topwa" href="${wa("Hola Farmagreen Rosario, quiero consultar.")}" aria-label="Abrir WhatsApp de Farmagreen">${waIcon()}<span>WhatsApp</span></a></header><main>${body}</main>${footerV69()}<a class="float" href="${wa("Hola Farmagreen Rosario, quiero hacer una consulta.")}" aria-label="Consultar por WhatsApp">${waIcon()}</a><script defer src="${u("/measurement-loader-v69-3.js")}" data-fg-measurement-v69 data-analytics-src="${u("/analytics-v69-5.js")}" data-meta-src="${u("/meta-pixel-v69-4.js")}"></script><script defer src="${u("/app-v6-9-24.js")}"></script><noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1198250568817946&amp;ev=PageView&amp;noscript=1" alt=""></noscript></body></html>`;
+  return `<!doctype html><html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow"><title>${e(title)}</title><meta name="description" content="${e(description)}">${canonical}${og}<link rel="icon" href="${u("/logo_farmagreen-v69-1.png")}"><link rel="stylesheet" href="${u("/styles-v6-9-6.css")}"></head><body${options.bodyClass ? ` class="${e(options.bodyClass)}"` : ""}><header class="top"><a href="${u(homeHref)}" class="brandmark" aria-label="Ir al inicio de Farmagreen"><img src="${u("/logo_farmagreen-v69-1.png")}" alt="Farmagreen" width="640" height="122"></a><div class="toplinks">${links.map((link) => `<a href="${u(link.href)}"${link.active ? ' class="is-active"' : ""}${link.nav ? ` data-nav="${e(link.nav)}"` : ""}${link.historyBack ? ' data-history-back aria-label="Volver a la página anterior"' : ""}>${e(link.label)}</a>`).join("")}</div><a class="topwa" href="${wa("Hola Farmagreen Rosario, quiero consultar.")}" aria-label="Abrir WhatsApp de Farmagreen">${waIcon()}<span>WhatsApp</span></a></header><main>${body}</main>${footerV69(options.canonicalPath === "/beneficios")}<a class="float" href="${wa("Hola Farmagreen Rosario, quiero hacer una consulta.")}" aria-label="Consultar por WhatsApp">${waIcon()}</a><script defer src="${u("/measurement-loader-v69-3.js")}" data-fg-measurement-v69 data-analytics-src="${u("/analytics-v69-5.js")}" data-meta-src="${u("/meta-pixel-v69-4.js")}"></script><script defer src="${u("/app-v6-9-25.js")}"></script><noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1198250568817946&amp;ev=PageView&amp;noscript=1" alt=""></noscript></body></html>`;
 }
 
 function cardV69(product: ProductV69, _origin = "http://127.0.0.1:8109", priority = false) {
