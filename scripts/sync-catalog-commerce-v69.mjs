@@ -1,3 +1,4 @@
+import { applyVerifiedDermaglosTonesV69 } from "./dermaglos-tones-v69.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -631,6 +632,7 @@ export function synchronizeCatalog(
   if (!baseCatalog || !Array.isArray(baseCatalog.products) || !baseCatalog.products.length) {
     throw new Error("Catálogo base V6.9 inválido o vacío.");
   }
+  baseCatalog = applyVerifiedDermaglosTonesV69(baseCatalog);
   if (!Array.isArray(sourceResults) || !sourceResults.length) {
     throw new Error("No hay fuentes comerciales completas.");
   }
@@ -992,8 +994,9 @@ export async function runCommercialSync({
   const inputPath = (await fileExists(outputPath))
     ? outputPath
     : path.join(dataDir, "catalog-v68.json");
-  const baseCatalog =
-    providedBaseCatalog || JSON.parse(await fs.readFile(inputPath, "utf8"));
+  const baseCatalog = applyVerifiedDermaglosTonesV69(
+    providedBaseCatalog || JSON.parse(await fs.readFile(inputPath, "utf8")),
+  );
   sources ||= sourcesForCatalogV69(baseCatalog);
   const scopedFetchHtml =
     fetchHtml ||

@@ -1,3 +1,4 @@
+import { applyVerifiedDermaglosTonesV69 } from "../scripts/dermaglos-tones-v69.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -241,7 +242,7 @@ function normalizeCatalogV69(
   requireTaxonomy = false,
 ): CatalogV69 {
   if (!Array.isArray(parsed.products)) throw new Error("Catálogo base V6.9 inválido.");
-  const products = parsed.products.map(cleanProductV69);
+  const products = applyVerifiedDermaglosTonesV69(parsed).products.map(cleanProductV69);
   const visible = applyMagentoTaxonomyV69(
     products.filter((product) => !isExcludedV69(product, exclusions)),
     taxonomy,
