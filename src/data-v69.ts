@@ -1,4 +1,4 @@
-import { applyVerifiedDermaglosTonesV69 } from "../scripts/dermaglos-tones-v69.mjs";
+import { applyVerifiedDermaglosTonesV69, verifiedDermaglosTaxonomyBarcodeV69 } from "../scripts/dermaglos-tones-v69.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -309,7 +309,7 @@ export function applyMagentoTaxonomyV69(
     }
     if (
       (product.sku && normalizeSku(membership.sku) !== normalizeSku(product.sku)) ||
-      (product.barcode && normalizeBarcode(membership.barcode) !== normalizeBarcode(product.barcode)) ||
+      (product.barcode && normalizeBarcode(verifiedDermaglosTaxonomyBarcodeV69(membership)) !== normalizeBarcode(product.barcode)) ||
       normalizeSourceUrl(membership.productUrl) !== normalizeSourceUrl(product.source?.url || "")
     ) {
       throw new Error(`La identidad Magento no coincide para ${product.publicId}.`);
