@@ -1790,9 +1790,11 @@ const u = (value: string) => `${BASE}${value}`;
 const absolute = (origin: string, value: string) => new URL(u(value), origin).toString();
 const wa = (message: string) => `https://wa.me/${W}?text=${encodeURIComponent(message)}`;
 
-export function couponConsultationV69(code: string): string {
+export function couponConsultationV69(code: string, now = Date.now()): string {
   if (!/^FG-D[A-F0-9]{12}$/.test(code)) return "";
-  return wa("Hola, quiero consultar por Todo Dermo y Solares.\nCupón: " + code);
+  const text = "Hola, quiero consultar por dermocosmética, solares y suplementos.";
+  // El 24/12 inclusive en Rosario. Después sigue disponible la consulta al local.
+  return wa(now < Date.parse("2026-12-25T00:00:00-03:00") ? text + "\nCupón: " + code : text);
 }
 
 const e = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] || character);

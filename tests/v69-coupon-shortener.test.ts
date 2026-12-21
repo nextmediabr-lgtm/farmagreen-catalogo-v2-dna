@@ -19,7 +19,8 @@ async function invoke(path: string, method = 'GET') {
   return { handled, status: response.statusCode, headers };
 }
 
-test('enlace corto conserva catálogo, código y consulta desde producto', async () => {
+test('enlace corto conserva catálogo, código y consulta desde producto', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T23:59:59-03:00') });
   for (const [alias, code] of Object.entries(JSON.parse(environment.V69_COUPON_ALIASES))) {
     for (const method of ['GET', 'HEAD']) {
       const result = await invoke('/' + alias, method);
